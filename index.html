@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Leitor PDF</title>
+<meta name="theme-color" content="#111318">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Leitor PDF">
+<style>
+  :root {
+    --bg: #111318; --card: #1a1d24; --card2: #22262f; --line: #2a2f3a;
+    --txt: #eef0f4; --dim: #9098a8; --acc: #4f8cff; --ok: #3fb97f; --bad: #ff6b6b;
+    --top: env(safe-area-inset-top); --bot: env(safe-area-inset-bottom);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--txt); overflow: hidden; }
+  body { font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+  .tela { position: fixed; inset: 0; display: none; flex-direction: column; }
+  .tela.on { display: flex; }
+  .rolar { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+  /* ---------- barra ---------- */
+  .barra {
+    display: flex; align-items: center; gap: 4px; padding: calc(8px + var(--top)) 8px 8px;
+    background: rgba(17,19,24,.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--line); z-index: 5;
+  }
+  .barra h1 { font-size: 18px; margin: 0 6px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none; }
+  .ico:active { background: var(--card2); }
+  .ico svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- início ---------- */
+  .inicio { padding: 16px; max-width: 720px; margin: 0 auto; width: 100%; }
+  .grande {
+    width: 100%; padding: 18px; border-radius: 16px; background: var(--acc); color: #fff; font-weight: 700; font-size: 17px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .grande svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .secundario { margin-top: 10px; background: var(--card); color: var(--txt); font-weight: 600; font-size: 15.5px; padding: 15px; }
+  .secundario svg { stroke: var(--txt); }
+  h2 { font-size: 14px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; margin: 26px 2px 10px; }
+  .recentes { display: grid; gap: 8px; }
+  .rec { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; background: var(--card); border-radius: 14px; padding: 10px; text-align: left; width: 100%; }
+  .rec:active { background: var(--card2); }
+  .mini { width: 52px; height: 68px; border-radius: 6px; background: #fff center/cover no-repeat; border: 1px solid var(--line); }
+  .rec .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+  .rec .m { font-size: 12.5px; color: var(--dim); margin-top: 2px; }
+  .prog { height: 3px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .prog i { display: block; height: 100%; background: var(--acc); }
+  .rec .x { color: var(--dim); width: 36px; height: 36px; border-radius: 10px; font-size: 18px; }
+  .vazio { color: var(--dim); text-align: center; padding: 26px 10px; font-size: 14px; }
+  .dica { color: var(--dim); font-size: 13px; margin: 18px 2px 0; line-height: 1.5; }
+
+  /* ---------- leitor ---------- */
+  #leitor .barra, #leitor .rodape { position: absolute; left: 0; right: 0; transition: transform .2s ease, opacity .2s; }
+  #leitor .barra { top: 0; }
+  #leitor.limpo .barra { transform: translateY(-110%); opacity: 0; }
+  #leitor.limpo .rodape { transform: translateY(110%); opacity: 0; }
+  #visor { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; background: #2b2e35; touch-action: pan-x pan-y; }
+  #paginas { padding: calc(66px + var(--top)) 0 calc(80px + var(--bot)); transform-origin: 0 0; margin: 0 auto; }
+  .pg { position: relative; margin: 0 auto 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .pg .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); color: #bbb; font-size: 14px; }
+  body.sepia #visor { background: #3a332a; }
+  body.sepia .pg { background: #f4ecd8; }
+  body.sepia .pg canvas { filter: sepia(.55) brightness(.97) contrast(.95); }
+  body.noite #visor { background: #000; }
+  body.noite .pg { background: #111; box-shadow: none; }
+  body.noite .pg canvas { filter: invert(.92) hue-rotate(180deg) contrast(.95); }
+  .rodape {
+    bottom: 0; display: flex; align-items: center; justify-content: space-around; gap: 2px;
+    padding: 6px 6px calc(6px + var(--bot)); background: rgba(17,19,24,.94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border-top: 1px solid var(--line); z-index: 5;
+  }
+  .contador { min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; font-size: 14.5px; padding: 8px 10px; border-radius: 10px; background: var(--card); }
+  .zoomtxt { font-size: 12px; color: var(--dim); min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+  #pagFlutua {
+    position: absolute; right: 10px; top: calc(70px + var(--top)); background: rgba(0,0,0,.65); color: #fff; font-size: 13px;
+    padding: 4px 9px; border-radius: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; font-variant-numeric: tabular-nums; z-index: 4;
+  }
+  #pagFlutua.on { opacity: 1; }
+
+  /* ---------- busca ---------- */
+  .buscabox { padding: calc(8px + var(--top)) 8px 8px; display: flex; gap: 6px; align-items: center; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .campo { flex: 1; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--txt); font: inherit; outline: none; min-width: 0; }
+  .res { display: block; width: 100%; text-align: left; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .res b { color: var(--acc); font-weight: 600; font-size: 13px; }
+  .res div { font-size: 14px; color: #c9ced8; margin-top: 2px; }
+  .res mark { background: #f5c04a; color: #111; border-radius: 3px; padding: 0 2px; }
+
+  /* ---------- organizar ---------- */
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; padding: 14px; padding-bottom: calc(100px + var(--bot)); }
+  .th { background: var(--card); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 6px; position: relative; }
+  .th.sel { outline: 2px solid var(--acc); }
+  .th .img { aspect-ratio: 1 / 1.3; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: #0c0e12; }
+  .th img { max-width: 100%; max-height: 100%; transition: transform .2s; background: #fff; }
+  .th .rot90 { transform: rotate(90deg) scale(.77); } .th .rot180 { transform: rotate(180deg); } .th .rot270 { transform: rotate(270deg) scale(.77); }
+  .th .acoes { display: flex; justify-content: space-between; }
+  .th .acoes button { width: 32px; height: 32px; border-radius: 8px; background: var(--card2); display: grid; place-items: center; }
+  .th .acoes svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .th .acoes .del { color: var(--bad); }
+  .th .rot { font-size: 12px; color: var(--dim); text-align: center; }
+  .th .orig { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acaoBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + var(--bot)); background: rgba(17,19,24,.96); border-top: 1px solid var(--line); display: flex; gap: 8px; }
+  .acaoBar button { flex: 1; padding: 13px 8px; border-radius: 12px; background: var(--card2); font-weight: 600; font-size: 14.5px; }
+  .acaoBar .pri { background: var(--acc); color: #fff; }
+  .acaoBar button:disabled { opacity: .45; }
+
+  /* ---------- janelas ---------- */
+  .fundo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 30; display: none; align-items: flex-end; justify-content: center; }
+  .fundo.on { display: flex; }
+  .janela { background: #171a21; width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + var(--bot)); border-top: 1px solid var(--line); }
+  .janela h3 { margin: 0 0 6px; font-size: 18px; }
+  .janela p { margin: 0 0 14px; color: var(--dim); font-size: 14px; }
+  .janela .lista { display: grid; gap: 8px; }
+  .janela .lista button { padding: 14px; border-radius: 12px; background: var(--card2); font-weight: 600; text-align: left; display: flex; gap: 10px; align-items: center; }
+  .janela .lista button.pri { background: var(--acc); color: #fff; }
+  .janela input[type=number] { width: 100%; font-size: 20px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--txt); margin-bottom: 10px; text-align: center; }
+  #aviso { position: fixed; left: 50%; bottom: calc(96px + var(--bot)); transform: translateX(-50%); background: #2d3240; color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 14px; z-index: 40; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; text-align: center; }
+  #aviso.on { opacity: 1; }
+  .carregando { position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,.55); display: none; place-items: center; }
+  .carregando.on { display: grid; }
+  .carregando div { background: #1d2029; padding: 18px 22px; border-radius: 14px; display: flex; gap: 12px; align-items: center; }
+  .spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid #3a4050; border-top-color: var(--acc); animation: g 0.8s linear infinite; }
+  @keyframes g { to { transform: rotate(360deg) } }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+
+<!-- ================= INÍCIO ================= -->
+<section class="tela on" id="inicio">
+  <div class="barra"><h1>📄 Leitor PDF</h1></div>
+  <div class="rolar">
+    <div class="inicio">
+      <button class="grande" id="btAbrir">
+        <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/></svg>
+        Abrir PDF
+      </button>
+      <button class="grande secundario" id="btOrganizar">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><path d="M3 17h18M3 21h12"/></svg>
+        Juntar, girar e organizar páginas
+      </button>
+      <h2>Recentes</h2>
+      <div class="recentes" id="recentes"></div>
+      <p class="dica">Os arquivos ficam só neste aparelho. Para abrir um PDF de outro app (WhatsApp, e-mail, Arquivos), use <b>Compartilhar → Leitor PDF</b> depois de instalar este app na tela inicial.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= LEITOR ================= -->
+<section class="tela" id="leitor">
+  <div id="visor"><div id="paginas"></div></div>
+  <div id="pagFlutua"></div>
+  <div class="barra">
+    <button class="ico" id="btVoltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <h1 id="tituloDoc"></h1>
+    <button class="ico" id="btBuscar" aria-label="Buscar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></button>
+    <button class="ico" id="btMais" aria-label="Mais opções"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+  </div>
+  <div class="rodape">
+    <button class="ico" id="btModo" aria-label="Modo de leitura"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    <button class="ico" id="btMenos" aria-label="Diminuir"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M21 21l-4.3-4.3"/></svg></button>
+    <span class="zoomtxt" id="zoomTxt">100%</span>
+    <button class="ico" id="btMaisZoom" aria-label="Aumentar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M21 21l-4.3-4.3"/></svg></button>
+    <button class="contador" id="btPagina">– / –</button>
+  </div>
+</section>
+
+<!-- ================= BUSCA ================= -->
+<section class="tela" id="busca">
+  <div class="buscabox">
+    <button class="ico" id="btFecharBusca" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <input class="campo" id="campoBusca" type="search" placeholder="Buscar no documento…" enterkeyhint="search">
+  </div>
+  <div class="rolar" id="resBusca"></div>
+</section>
+
+<!-- ================= ORGANIZAR ================= -->
+<section class="tela" id="organizar">
+  <div class="barra">
+    <button class="ico" id="btSairOrg" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <h1 id="tituloOrg">Organizar páginas</h1>
+    <button class="ico" id="btGirarTodas" aria-label="Girar todas"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+  </div>
+  <div class="rolar"><div class="grade" id="gradeOrg"></div></div>
+  <div class="acaoBar">
+    <button id="btAddPdf">+ Juntar outro PDF</button>
+    <button class="pri" id="btSalvarOrg">Salvar PDF</button>
+  </div>
+</section>
+
+<!-- ================= JANELAS ================= -->
+<div class="fundo" id="janela"><div class="janela" id="janelaCorpo"></div></div>
+<div id="aviso"></div>
+<div class="carregando" id="carregando"><div><span class="spin"></span><span id="carregandoTxt">Abrindo…</span></div></div>
+
+<input type="file" id="arqAbrir" accept="application/pdf,.pdf">
+<input type="file" id="arqOrg" accept="application/pdf,.pdf" multiple>
+
+<script type="module">
+import * as pdfjs from './vendor/pdf.min.mjs'
+pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs'
+const OPC_PDF = { cMapUrl: './vendor/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/standard_fonts/', isEvalSupported: false }
+
+const $ = id => document.getElementById(id)
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const dpr = () => Math.min(window.devicePixelRatio || 1, 3)
+
+// ================= utilidades =================
+function ler(k, p) { try { const v = localStorage.getItem('lp_' + k); return v ? JSON.parse(v) : p } catch { return p } }
+function gravar(k, v) { try { localStorage.setItem('lp_' + k, JSON.stringify(v)) } catch {} }
+let avisoT
+function aviso(txt) { const a = $('aviso'); a.textContent = txt; a.classList.add('on'); clearTimeout(avisoT); avisoT = setTimeout(() => a.classList.remove('on'), 2600) }
+function carregando(txt) { $('carregandoTxt').textContent = txt || 'Abrindo…'; $('carregando').classList.toggle('on', !!txt) }
+function tamanho(b) { return b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB' }
+function quando(t) {
+  const d = (Date.now() - t) / 1000
+  if (d < 60) return 'agora'
+  if (d < 3600) return `há ${Math.floor(d / 60)} min`
+  if (d < 86400) return `há ${Math.floor(d / 3600)} h`
+  if (d < 172800) return 'ontem'
+  return new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
+}
+
+// ================= banco (IndexedDB) =================
+let dbP
+function db() {
+  return dbP ||= new Promise((ok, erro) => {
+    const r = indexedDB.open('leitor-pdf', 1)
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('arquivos', { keyPath: 'id' })
+      r.result.createObjectStore('entrada', { autoIncrement: true })
+    }
+    r.onsuccess = () => ok(r.result)
+    r.onerror = () => erro(r.error)
+  })
+}
+async function op(store, modo, fn) {
+  const d = await db()
+  return new Promise((ok, erro) => {
+    const tx = d.transaction(store, modo)
+    const req = fn(tx.objectStore(store))
+    tx.oncomplete = () => ok(req?.result)
+    tx.onerror = () => erro(tx.error)
+  })
+}
+const pegar = id => op('arquivos', 'readonly', s => s.get(id))
+const salvar = obj => op('arquivos', 'readwrite', s => s.put(obj))
+const apagar = id => op('arquivos', 'readwrite', s => s.delete(id))
+const todos = () => op('arquivos', 'readonly', s => s.getAll())
+
+// metadados (sem o arquivo) ficam no localStorage para a lista abrir rápido
+let meta = ler('meta', {})
+function gravarMeta() { gravar('meta', meta) }
+
+async function guardarArquivo(arquivo) {
+  const id = `${arquivo.name}|${arquivo.size}`
+  const existente = meta[id]
+  meta[id] = { id, nome: arquivo.name.replace(/\.pdf$/i, ''), tamanho: arquivo.size, pagina: existente?.pagina || 1, total: existente?.total || 0, zoom: existente?.zoom || 1, thumb: existente?.thumb || '', abertoEm: Date.now() }
+  gravarMeta()
+  try { await salvar({ id, blob: arquivo }) } catch { aviso('Pouco espaço: o arquivo não ficará salvo nos recentes.') }
+  // mantém só os 25 mais recentes
+  const ids = Object.values(meta).sort((a, b) => b.abertoEm - a.abertoEm).map(m => m.id)
+  for (const velho of ids.slice(25)) { delete meta[velho]; apagar(velho).catch(() => {}) }
+  gravarMeta()
+  return id
+}
+
+// ================= navegação entre telas =================
+function mostrar(tela) {
+  for (const t of document.querySelectorAll('.tela')) t.classList.toggle('on', t.id === tela)
+}
+let popIgnorar = 0
+addEventListener('popstate', () => {
+  if (popIgnorar > 0) { popIgnorar--; return }
+  if ($('janela').classList.contains('on')) { fecharJanela(true); return }
+  if ($('busca').classList.contains('on')) { mostrar('leitor'); return }
+  if ($('leitor').classList.contains('on')) { fecharDoc(); return }
+  if ($('organizar').classList.contains('on')) { sairOrg(); return }
+})
+function empurrar(estado) { history.pushState(estado, '') }
+
+// ================= início =================
+function desenharRecentes() {
+  const lista = Object.values(meta).sort((a, b) => b.abertoEm - a.abertoEm)
+  $('recentes').innerHTML = lista.length ? lista.map(m => {
+    const pct = m.total ? Math.round(m.pagina / m.total * 100) : 0
+    return `<div class="rec" data-id="${esc(m.id)}" role="button">
+      <div class="mini" style="${m.thumb ? `background-image:url(${m.thumb})` : ''}"></div>
+      <div><div class="n">${esc(m.nome)}</div>
+        <div class="m">${m.total ? `Pág. ${m.pagina} de ${m.total} · ` : ''}${tamanho(m.tamanho)} · ${quando(m.abertoEm)}</div>
+        ${m.total ? `<div class="prog"><i style="width:${pct}%"></i></div>` : ''}</div>
+      <button class="x" data-del="${esc(m.id)}" aria-label="Remover">✕</button>
+    </div>`
+  }).join('') : '<div class="vazio">Nenhum PDF aberto ainda.</div>'
+}
+$('recentes').onclick = async e => {
+  const del = e.target.closest('[data-del]')
+  if (del) {
+    e.stopPropagation()
+    const id = del.dataset.del
+    delete meta[id]; gravarMeta(); apagar(id).catch(() => {})
+    desenharRecentes()
+    return
+  }
+  const r = e.target.closest('[data-id]')
+  if (!r) return
+  const reg = await pegar(r.dataset.id).catch(() => null)
+  if (!reg?.blob) { aviso('Esse arquivo não está mais guardado. Abra de novo.'); delete meta[r.dataset.id]; gravarMeta(); desenharRecentes(); return }
+  meta[r.dataset.id].abertoEm = Date.now(); gravarMeta()
+  abrirDoc(r.dataset.id, reg.blob)
+}
+$('btAbrir').onclick = () => $('arqAbrir').click()
+$('arqAbrir').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''
+  if (f) await abrirArquivo(f)
+}
+async function abrirArquivo(f) {
+  if (!/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { aviso('Esse arquivo não é um PDF.'); return }
+  const id = await guardarArquivo(f)
+  abrirDoc(id, f)
+}
+
+// ================= leitor =================
+let doc = null, docId = null, tamanhos = [], escalaBase = 1, zoom = 1, paginaAtual = 1
+let rendering = new Map()   // num -> {task, escala}
+let observador = null
+const MODOS = ['claro', 'sepia', 'noite']
+let modo = ler('modo', 'claro')
+aplicarModo()
+
+function aplicarModo() {
+  document.body.classList.remove('sepia', 'noite')
+  if (modo !== 'claro') document.body.classList.add(modo)
+  const icones = {
+    claro: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    sepia: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    noite: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+  }
+  // o ícone mostra o PRÓXIMO modo
+  const prox = MODOS[(MODOS.indexOf(modo) + 1) % 3]
+  $('btModo').innerHTML = `<svg viewBox="0 0 24 24">${icones[prox === 'claro' ? 'noite' : prox === 'noite' ? 'claro' : 'sepia']}</svg>`
+}
+$('btModo').onclick = () => {
+  modo = MODOS[(MODOS.indexOf(modo) + 1) % 3]; gravar('modo', modo); aplicarModo()
+  aviso({ claro: 'Modo claro', sepia: 'Modo sépia (papel)', noite: 'Modo noturno' }[modo])
+}
+
+async function abrirDoc(id, blob) {
+  carregando('Abrindo…')
+  try {
+    const dados = new Uint8Array(await blob.arrayBuffer())
+    let tarefa = pdfjs.getDocument({ ...OPC_PDF, data: dados })
+    tarefa.onPassword = (atualizar, motivo) => {
+      carregando(null)
+      pedirSenha(motivo === 2, senha => { carregando('Abrindo…'); atualizar(senha) }, () => tarefa.destroy())
+    }
+    const d = await tarefa.promise
+    if (doc) await fecharDoc(true)
+    doc = d; docId = id
+    const m = meta[id]
+    $('tituloDoc').textContent = m?.nome || 'Documento'
+    // tamanhos de todas as páginas (rápido: só lê o cabeçalho de cada uma)
+    tamanhos = []
+    const p1 = await doc.getPage(1)
+    const v1 = p1.getViewport({ scale: 1 })
+    for (let i = 1; i <= doc.numPages; i++) tamanhos.push({ w: v1.width, h: v1.height })
+    zoom = m?.zoom || 1
+    mostrar('leitor'); $('leitor').classList.remove('limpo')
+    montarPaginas()
+    empurrar({ tela: 'leitor' })
+    irPara(Math.min(m?.pagina || 1, doc.numPages), false)
+    carregando(null)
+    if (m) { m.total = doc.numPages; gravarMeta() }
+    if (m && !m.thumb) gerarMiniatura(p1, id)
+    // completa tamanhos reais em segundo plano (páginas de tamanhos diferentes)
+    carregarTamanhos(doc)
+  } catch (err) {
+    carregando(null)
+    if (err?.name !== 'PasswordException') aviso('Não consegui abrir esse PDF. Ele pode estar corrompido.')
+    console.error(err)
+  }
+}
+
+async function carregarTamanhos(d) {
+  let mudou = false
+  for (let i = 2; i <= d.numPages; i++) {
+    if (d !== doc) return
+    const p = await d.getPage(i)
+    const v = p.getViewport({ scale: 1 })
+    if (Math.abs(v.width - tamanhos[i - 1].w) > 1 || Math.abs(v.height - tamanhos[i - 1].h) > 1) { tamanhos[i - 1] = { w: v.width, h: v.height }; mudou = true }
+    if (i % 40 === 0) await new Promise(r => setTimeout(r, 0))
+  }
+  if (mudou && d === doc) { const p = paginaAtual; montarPaginas(); irPara(p, false) }
+}
+
+async function gerarMiniatura(pagina, id) {
+  try {
+    const v = pagina.getViewport({ scale: 1 })
+    const esc = 120 / v.width
+    const vp = pagina.getViewport({ scale: esc })
+    const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height
+    await pagina.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+    if (meta[id]) { meta[id].thumb = c.toDataURL('image/jpeg', 0.7); gravarMeta() }
+  } catch {}
+}
+
+function pedirSenha(errada, ok, cancelar) {
+  abrirJanela(`<h3>PDF protegido</h3><p>${errada ? 'Senha incorreta. Tente de novo.' : 'Digite a senha para abrir.'}</p>
+    <input type="password" id="senha" class="campo" style="width:100%;margin-bottom:12px" autocomplete="off">
+    <div class="lista"><button class="pri" id="okSenha">Abrir</button><button id="cancSenha">Cancelar</button></div>`)
+  const s = $('senha'); setTimeout(() => s.focus(), 50)
+  const feito = () => { const v = s.value; fecharJanela(); ok(v) }
+  $('okSenha').onclick = feito
+  s.onkeydown = e => { if (e.key === 'Enter') feito() }
+  $('cancSenha').onclick = () => { fecharJanela(); cancelar() }
+}
+
+function larguraUtil() { return Math.min($('visor').clientWidth, 1400) - (innerWidth > 700 ? 40 : 12) }
+
+function montarPaginas() {
+  for (const r of rendering.values()) r.task?.cancel?.()
+  rendering.clear()
+  observador?.disconnect()
+  const maxW = Math.max(...tamanhos.map(t => t.w))
+  escalaBase = larguraUtil() / maxW
+  const esc = escalaBase * zoom
+  const box = $('paginas')
+  box.style.width = Math.max($('visor').clientWidth, maxW * esc + 12) + 'px'
+  box.innerHTML = tamanhos.map((t, i) => `<div class="pg" data-n="${i + 1}" style="width:${Math.floor(t.w * esc)}px;height:${Math.floor(t.h * esc)}px"><span class="num">${i + 1}</span></div>`).join('')
+  $('zoomTxt').textContent = Math.round(zoom * 100) + '%'
+  observador = new IntersectionObserver(entradas => {
+    for (const e of entradas) {
+      const n = +e.target.dataset.n
+      if (e.isIntersecting) desenharPagina(n)
+      else liberarPagina(n)
+    }
+  }, { root: $('visor'), rootMargin: '150% 0px' })
+  for (const el of box.children) observador.observe(el)
+}
+
+async function desenharPagina(n) {
+  const el = $('paginas').children[n - 1]
+  if (!el || !doc) return
+  const esc = escalaBase * zoom
+  const atual = rendering.get(n)
+  if (atual && atual.escala === esc) return
+  atual?.task?.cancel?.()
+  const registro = { escala: esc, task: null }
+  rendering.set(n, registro)
+  try {
+    const d = doc
+    const pagina = await d.getPage(n)
+    if (d !== doc || rendering.get(n) !== registro) return
+    // limita o tamanho do desenho para não estourar a memória do celular
+    let fator = dpr()
+    const v0 = pagina.getViewport({ scale: esc })
+    const MAX = 9e6
+    if (v0.width * v0.height * fator * fator > MAX) fator = Math.sqrt(MAX / (v0.width * v0.height))
+    const vp = pagina.getViewport({ scale: esc * fator })
+    const c = document.createElement('canvas')
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height)
+    registro.task = pagina.render({ canvasContext: c.getContext('2d', { alpha: false }), viewport: vp })
+    await registro.task.promise
+    if (rendering.get(n) !== registro) return
+    el.querySelector('canvas')?.remove()
+    el.appendChild(c)
+  } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') console.warn(err)
+  }
+}
+function liberarPagina(n) {
+  const r = rendering.get(n)
+  r?.task?.cancel?.()
+  rendering.delete(n)
+  const el = $('paginas').children[n - 1]
+  const c = el?.querySelector('canvas')
+  if (c) { c.width = 0; c.height = 0; c.remove() }
+}
+
+function irPara(n, suave) {
+  const el = $('paginas').children[n - 1]
+  if (!el) return
+  $('visor').scrollTo({ top: el.offsetTop - (parseFloat(getComputedStyle($('paginas')).paddingTop) - 6), behavior: suave ? 'smooth' : 'auto' })
+  atualizarContador(n)
+}
+
+let flutuaT
+function atualizarContador(n) {
+  if (!doc) return
+  if (n !== paginaAtual) {
+    paginaAtual = n
+    if (meta[docId]) { meta[docId].pagina = n; gravarMetaDepois() }
+    const f = $('pagFlutua'); f.textContent = `${n} / ${doc.numPages}`; f.classList.add('on')
+    clearTimeout(flutuaT); flutuaT = setTimeout(() => f.classList.remove('on'), 1200)
+  }
+  $('btPagina').textContent = `${n} / ${doc.numPages}`
+}
+let metaT
+function gravarMetaDepois() { clearTimeout(metaT); metaT = setTimeout(gravarMeta, 400) }
+
+$('visor').addEventListener('scroll', () => {
+  if (!doc) return
+  const v = $('visor'), meio = v.scrollTop + v.clientHeight * 0.4
+  const filhos = $('paginas').children
+  // busca binária pela página no meio da tela
+  let lo = 0, hi = filhos.length - 1
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (filhos[m].offsetTop <= meio) lo = m; else hi = m - 1 }
+  atualizarContador(lo + 1)
+}, { passive: true })
+
+async function fecharDoc(semVoltar) {
+  observador?.disconnect()
+  for (const r of rendering.values()) r.task?.cancel?.()
+  rendering.clear()
+  $('paginas').innerHTML = ''
+  gravarMeta()
+  const d = doc; doc = null; docId = null
+  try { await d?.destroy() } catch {}
+  if (!semVoltar) { mostrar('inicio'); desenharRecentes() }
+}
+$('btVoltar').onclick = () => history.back()
+
+// ---------- zoom ----------
+function mudarZoom(novo, cx, cy) {
+  novo = Math.min(5, Math.max(0.5, novo))
+  if (!doc || Math.abs(novo - zoom) < 0.001) return
+  const v = $('visor')
+  cx ??= v.clientWidth / 2; cy ??= v.clientHeight / 2
+  const pad = parseFloat(getComputedStyle($('paginas')).paddingTop)
+  const px = v.scrollLeft + cx, py = v.scrollTop + cy - pad
+  const r = novo / zoom
+  zoom = novo
+  if (meta[docId]) { meta[docId].zoom = zoom; gravarMetaDepois() }
+  montarPaginas()
+  v.scrollLeft = px * r - cx
+  v.scrollTop = py * r - cy + pad
+}
+$('btMenos').onclick = () => mudarZoom(zoom <= 1.05 && zoom > 0.95 ? 0.75 : zoom / 1.25)
+$('btMaisZoom').onclick = () => mudarZoom(zoom * 1.25)
+
+// pinça com dois dedos
+let pinca = null
+$('visor').addEventListener('touchstart', e => {
+  if (e.touches.length === 2 && doc) {
+    const [a, b] = e.touches
+    const r = $('visor').getBoundingClientRect()
+    const cx = (a.clientX + b.clientX) / 2 - r.left, cy = (a.clientY + b.clientY) / 2 - r.top
+    const v = $('visor')
+    pinca = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), cx, cy, ox: v.scrollLeft + cx, oy: v.scrollTop + cy, fator: 1 }
+    $('paginas').style.transformOrigin = `${pinca.ox}px ${pinca.oy}px`
+  }
+}, { passive: true })
+$('visor').addEventListener('touchmove', e => {
+  if (!pinca || e.touches.length !== 2) return
+  e.preventDefault()
+  const [a, b] = e.touches
+  let f = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinca.d0
+  f = Math.min(5 / zoom, Math.max(0.5 / zoom, f))
+  pinca.fator = f
+  $('paginas').style.transform = `scale(${f})`
+}, { passive: false })
+$('visor').addEventListener('touchend', e => {
+  if (!pinca || e.touches.length > 1) return
+  const { fator, cx, cy } = pinca
+  pinca = null
+  $('paginas').style.transform = ''
+  if (Math.abs(fator - 1) > 0.03) { mudarZoom(zoom * fator, cx, cy); ignorarToque = Date.now() }
+})
+// Ctrl + roda do mouse (computador)
+$('visor').addEventListener('wheel', e => {
+  if (!e.ctrlKey) return
+  e.preventDefault()
+  const r = $('visor').getBoundingClientRect()
+  mudarZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top)
+}, { passive: false })
+
+// toque simples mostra/esconde as barras; toque duplo alterna zoom
+let ignorarToque = 0, ultimoToque = 0, toqueT
+$('visor').addEventListener('click', e => {
+  if (Date.now() - ignorarToque < 400) return
+  const agora = Date.now()
+  if (agora - ultimoToque < 300) {
+    clearTimeout(toqueT); ultimoToque = 0
+    const r = $('visor').getBoundingClientRect()
+    mudarZoom(zoom > 1.1 ? 1 : 2, e.clientX - r.left, e.clientY - r.top)
+    return
+  }
+  ultimoToque = agora
+  toqueT = setTimeout(() => $('leitor').classList.toggle('limpo'), 280)
+})
+
+// teclado (computador)
+addEventListener('keydown', e => {
+  if (!$('leitor').classList.contains('on') || e.target.tagName === 'INPUT') return
+  if (e.key === 'ArrowRight' || e.key === 'PageDown') { irPara(Math.min(doc.numPages, paginaAtual + 1), true); e.preventDefault() }
+  if (e.key === 'ArrowLeft' || e.key === 'PageUp') { irPara(Math.max(1, paginaAtual - 1), true); e.preventDefault() }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'f') { e.preventDefault(); abrirBusca() }
+})
+
+let redimT
+addEventListener('resize', () => {
+  clearTimeout(redimT)
+  redimT = setTimeout(() => { if (doc && $('leitor').classList.contains('on')) { const p = paginaAtual; montarPaginas(); irPara(p, false) } }, 200)
+})
+
+// ---------- ir para página ----------
+$('btPagina').onclick = () => {
+  if (!doc) return
+  abrirJanela(`<h3>Ir para a página</h3><p>De 1 a ${doc.numPages}</p>
+    <input type="number" id="numPag" min="1" max="${doc.numPages}" value="${paginaAtual}" inputmode="numeric">
+    <div class="lista"><button class="pri" id="okPag">Ir</button>
+    <button id="pagIni">Primeira página</button><button id="pagFim">Última página</button></div>`)
+  const inp = $('numPag'); setTimeout(() => { inp.focus(); inp.select() }, 50)
+  const ir = n => { fecharJanela(); setTimeout(() => irPara(Math.min(doc.numPages, Math.max(1, n || 1)), false), 30) }
+  $('okPag').onclick = () => ir(parseInt(inp.value))
+  inp.onkeydown = e => { if (e.key === 'Enter') ir(parseInt(inp.value)) }
+  $('pagIni').onclick = () => ir(1)
+  $('pagFim').onclick = () => ir(doc.numPages)
+}
+
+// ---------- menu ⋮ ----------
+$('btMais').onclick = () => {
+  abrirJanela(`<h3>${esc(meta[docId]?.nome || 'Documento')}</h3><p>${doc.numPages} página(s)</p>
+    <div class="lista">
+      <button id="mLargura">↔️ Ajustar à largura</button>
+      <button id="mOrg">🔄 Girar / organizar / juntar este PDF</button>
+      <button id="mComp">📤 Compartilhar</button>
+      <button id="mBaixar">⬇️ Baixar uma cópia</button>
+    </div>`)
+  $('mLargura').onclick = () => { fecharJanela(); setTimeout(() => mudarZoom(1), 30) }
+  $('mOrg').onclick = async () => {
+    fecharJanela()
+    const reg = await pegar(docId).catch(() => null)
+    if (!reg) return aviso('Arquivo não encontrado.')
+    const nome = meta[docId]?.nome || 'documento'
+    setTimeout(() => iniciarOrg([new File([reg.blob], nome + '.pdf', { type: 'application/pdf' })]), 50)
+  }
+  $('mComp').onclick = async () => { fecharJanela(); const reg = await pegar(docId).catch(() => null); if (reg) entregar(reg.blob, (meta[docId]?.nome || 'documento') + '.pdf', true) }
+  $('mBaixar').onclick = async () => { fecharJanela(); const reg = await pegar(docId).catch(() => null); if (reg) baixar(reg.blob, (meta[docId]?.nome || 'documento') + '.pdf') }
+}
+
+// ================= busca =================
+let textos = null, buscaDoc = null
+function abrirBusca() { if (!doc) return; mostrar('busca'); empurrar({ tela: 'busca' }); setTimeout(() => $('campoBusca').focus(), 60) }
+$('btBuscar').onclick = abrirBusca
+$('btFecharBusca').onclick = () => { popIgnorar++; history.back(); mostrar('leitor') }
+const normal = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+let buscaId = 0
+async function buscar() {
+  const termo = $('campoBusca').value.trim()
+  const id = ++buscaId
+  if (termo.length < 2) { $('resBusca').innerHTML = ''; return }
+  if (buscaDoc !== doc) { textos = []; buscaDoc = doc }
+  const q = normal(termo)
+  const out = []
+  let total = 0
+  $('resBusca').innerHTML = '<div class="vazio">Procurando…</div>'
+  for (let i = 1; i <= doc.numPages; i++) {
+    if (id !== buscaId) return
+    if (textos[i] == null) {
+      const p = await doc.getPage(i)
+      const tc = await p.getTextContent()
+      textos[i] = tc.items.map(it => it.str + (it.hasEOL ? ' ' : '')).join('').replace(/\s+/g, ' ')
+    }
+    const t = textos[i], tn = normal(t)
+    let pos = tn.indexOf(q), naPag = 0
+    while (pos >= 0 && naPag < 3) {
+      const ini = Math.max(0, pos - 50), fim = Math.min(t.length, pos + q.length + 60)
+      out.push(`<button class="res" data-p="${i}"><b>Página ${i}</b><div>${ini ? '…' : ''}${esc(t.slice(ini, pos))}<mark>${esc(t.slice(pos, pos + q.length))}</mark>${esc(t.slice(pos + q.length, fim))}${fim < t.length ? '…' : ''}</div></button>`)
+      pos = tn.indexOf(q, pos + q.length); naPag++; total++
+    }
+    if (i % 25 === 0 || i === doc.numPages) $('resBusca').innerHTML = out.join('') + (i < doc.numPages ? `<div class="vazio">Procurando… página ${i} de ${doc.numPages}</div>` : '')
+  }
+  if (id === buscaId && !out.length) {
+    const semTexto = textos.slice(1).every(t => !t || !t.trim())
+    $('resBusca').innerHTML = `<div class="vazio">${semTexto ? 'Esse PDF não tem texto pesquisável (parece ser uma imagem escaneada).' : `Nada encontrado para “${esc(termo)}”.`}</div>`
+  }
+}
+let buscaT
+$('campoBusca').oninput = () => { clearTimeout(buscaT); buscaT = setTimeout(buscar, 350) }
+$('resBusca').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; popIgnorar++; history.back(); mostrar('leitor'); setTimeout(() => irPara(+b.dataset.p, false), 60) }
+
+// ================= janelas =================
+function abrirJanela(html) { $('janelaCorpo').innerHTML = html; $('janela').classList.add('on'); empurrar({ janela: 1 }) }
+function fecharJanela(doHistorico) { if (!$('janela').classList.contains('on')) return; $('janela').classList.remove('on'); if (!doHistorico) { popIgnorar++; history.back() } }
+$('janela').onclick = e => { if (e.target === $('janela')) fecharJanela() }
+
+// ================= salvar / compartilhar =================
+function baixar(blob, nome) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = nome
+  document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+async function entregar(blob, nome, soCompartilhar) {
+  const arq = new File([blob], nome, { type: 'application/pdf' })
+  if (navigator.canShare?.({ files: [arq] })) {
+    try { await navigator.share({ files: [arq], title: nome }); return } catch (e) { if (e.name === 'AbortError') return }
+  }
+  if (soCompartilhar) aviso('Este navegador não compartilha arquivos. Baixando…')
+  baixar(blob, nome)
+}
+
+// ================= organizar / juntar / girar =================
+let org = [] // {arq: índice em orgArqs, pag: n (1..), rot: 0|90|180|270, thumb, nomeArq}
+let orgArqs = [] // {nome, bytes}
+$('btOrganizar').onclick = () => { orgPendenteNovo = true; $('arqOrg').click() }
+$('btAddPdf').onclick = () => { orgPendenteNovo = false; $('arqOrg').click() }
+let orgPendenteNovo = true
+$('arqOrg').onchange = async e => {
+  const fs = [...e.target.files].filter(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)); e.target.value = ''
+  if (!fs.length) return
+  if (orgPendenteNovo) iniciarOrg(fs); else adicionarOrg(fs)
+}
+async function iniciarOrg(arquivos) {
+  org = []; orgArqs = []
+  $('gradeOrg').innerHTML = ''
+  if (!$('organizar').classList.contains('on')) { mostrar('organizar'); empurrar({ tela: 'organizar' }) }
+  await adicionarOrg(arquivos)
+}
+async function adicionarOrg(arquivos) {
+  for (const f of arquivos) {
+    carregando(`Lendo ${f.name}…`)
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer())
+      const d = await pdfjs.getDocument({ ...OPC_PDF, data: bytes.slice() }).promise
+      const ia = orgArqs.push({ nome: f.name.replace(/\.pdf$/i, ''), bytes }) - 1
+      const inicio = org.length
+      for (let i = 1; i <= d.numPages; i++) org.push({ arq: ia, pag: i, rot: 0, thumb: '' })
+      desenharOrg()
+      carregando(null)
+      // miniaturas
+      for (let i = 1; i <= d.numPages; i++) {
+        const p = await d.getPage(i)
+        const v = p.getViewport({ scale: 1 })
+        const vp = p.getViewport({ scale: 260 / Math.max(v.width, v.height) })
+        const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height
+        await p.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise
+        const item = org.find(o => o.arq === ia && o.pag === i)
+        if (item) { item.thumb = c.toDataURL('image/jpeg', 0.75); const img = document.querySelector(`[data-k="${ia}-${i}"] img`); if (img) img.src = item.thumb }
+      }
+      d.destroy()
+    } catch (err) {
+      carregando(null)
+      aviso(err?.name === 'PasswordException' ? `“${f.name}” tem senha e não pode ser editado.` : `Não consegui ler “${f.name}”.`)
+    }
+  }
+  carregando(null)
+}
+function desenharOrg() {
+  $('tituloOrg').textContent = orgArqs.length > 1 ? `Juntar ${orgArqs.length} PDFs` : (orgArqs[0]?.nome || 'Organizar páginas')
+  $('btSalvarOrg').disabled = !org.length
+  $('gradeOrg').innerHTML = org.length ? org.map((o, i) => `
+    <div class="th" data-k="${o.arq}-${o.pag}" data-i="${i}">
+      <div class="img"><img src="${o.thumb || 'data:image/gif;base64,R0lGODlhAQABAAAAACw='}" class="${o.rot ? 'rot' + o.rot : ''}" alt=""></div>
+      ${orgArqs.length > 1 ? `<span class="orig">${esc(orgArqs[o.arq].nome)}</span>` : ''}
+      <div class="rot">Página ${i + 1}${o.rot ? ` · girada ${o.rot}°` : ''}</div>
+      <div class="acoes">
+        <button data-a="esq" aria-label="Mover para trás" ${i === 0 ? 'disabled style="opacity:.3"' : ''}><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <button data-a="girar" aria-label="Girar"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+        <button data-a="del" class="del" aria-label="Excluir"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg></button>
+        <button data-a="dir" aria-label="Mover para frente" ${i === org.length - 1 ? 'disabled style="opacity:.3"' : ''}><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+      </div>
+    </div>`).join('') : '<div class="vazio" style="grid-column:1/-1">Nenhuma página. Toque em “+ Juntar outro PDF”.</div>'
+}
+$('gradeOrg').onclick = e => {
+  const b = e.target.closest('[data-a]'); if (!b) return
+  const i = +b.closest('[data-i]').dataset.i
+  const a = b.dataset.a
+  if (a === 'girar') org[i].rot = (org[i].rot + 90) % 360
+  if (a === 'del') org.splice(i, 1)
+  if (a === 'esq' && i > 0) [org[i - 1], org[i]] = [org[i], org[i - 1]]
+  if (a === 'dir' && i < org.length - 1) [org[i + 1], org[i]] = [org[i], org[i + 1]]
+  desenharOrg()
+}
+$('btGirarTodas').onclick = () => { if (!org.length) return; for (const o of org) o.rot = (o.rot + 90) % 360; desenharOrg(); aviso('Todas as páginas giradas 90°') }
+$('btSairOrg').onclick = () => history.back()
+function sairOrg() { org = []; orgArqs = []; $('gradeOrg').innerHTML = ''; if (doc) mostrar('leitor'); else { mostrar('inicio'); desenharRecentes() } }
+
+$('btSalvarOrg').onclick = async () => {
+  if (!org.length) return
+  carregando('Montando o PDF…')
+  try {
+    const { PDFDocument, degrees } = await import('./vendor/pdf-lib.esm.min.js')
+    const novo = await PDFDocument.create()
+    const fontes = []
+    for (const a of orgArqs) fontes.push(await PDFDocument.load(a.bytes, { ignoreEncryption: true }))
+    for (const o of org) {
+      const [p] = await novo.copyPages(fontes[o.arq], [o.pag - 1])
+      if (o.rot) p.setRotation(degrees((p.getRotation().angle + o.rot) % 360))
+      novo.addPage(p)
+    }
+    const bytes = await novo.save()
+    const nome = (orgArqs.length > 1 ? `${orgArqs[0].nome} (juntado)` : `${orgArqs[0].nome} (editado)`) + '.pdf'
+    const blob = new Blob([bytes], { type: 'application/pdf' })
+    carregando(null)
+    abrirJanela(`<h3>PDF pronto ✅</h3><p>${esc(nome)} · ${org.length} página(s) · ${tamanho(blob.size)}</p>
+      <div class="lista">
+        <button class="pri" id="sAbrir">📖 Abrir no leitor</button>
+        <button id="sComp">📤 Compartilhar</button>
+        <button id="sBaixar">⬇️ Baixar</button>
+      </div>`)
+    const arq = new File([blob], nome, { type: 'application/pdf' })
+    $('sAbrir').onclick = async () => {
+      fecharJanela(true); $('janela').classList.remove('on')
+      org = []; orgArqs = []
+      // volta o histórico (janela + organizar [+ leitor anterior]) e abre
+      const passos = doc ? 3 : 2
+      if (doc) await fecharDoc(true)
+      history.go(-passos)
+      setTimeout(() => abrirArquivo(arq), 120)
+    }
+    $('sComp').onclick = () => entregar(blob, nome, true)
+    $('sBaixar').onclick = () => baixar(blob, nome)
+    // guarda também nos recentes
+    guardarArquivo(arq)
+  } catch (err) {
+    carregando(null); console.error(err)
+    aviso('Não consegui montar o PDF. Algum arquivo pode estar protegido.')
+  }
+}
+
+// ================= arquivos vindos de fora =================
+// 1) "Compartilhar → Leitor PDF" (Android): o service worker guarda e redireciona para cá
+async function receberCompartilhados() {
+  const itens = await op('entrada', 'readonly', s => s.getAll()).catch(() => [])
+  if (!itens?.length) return
+  await op('entrada', 'readwrite', s => s.clear()).catch(() => {})
+  const pdfs = itens.filter(f => f && (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name || '')))
+  if (!pdfs.length) return aviso('Nenhum PDF recebido.')
+  if (pdfs.length === 1) abrirArquivo(pdfs[0])
+  else { for (const f of pdfs) await guardarArquivo(f); desenharRecentes(); aviso(`${pdfs.length} PDFs adicionados aos recentes`) }
+}
+// 2) "Abrir com" no computador (Chrome/Edge com o app instalado)
+if ('launchQueue' in window) {
+  launchQueue.setConsumer(async p => { for (const h of p.files || []) { const f = await h.getFile(); await abrirArquivo(f); break } })
+}
+// 3) arrastar e soltar (computador)
+addEventListener('dragover', e => e.preventDefault())
+addEventListener('drop', e => { e.preventDefault(); const f = [...(e.dataTransfer?.files || [])].find(f => /\.pdf$/i.test(f.name)); if (f) abrirArquivo(f) })
+
+// ================= início =================
+history.replaceState({ tela: 'inicio' }, '')
+desenharRecentes()
+if (new URLSearchParams(location.search).has('compartilhado')) {
+  history.replaceState({ tela: 'inicio' }, '', location.pathname)
+}
+receberCompartilhados()
+navigator.storage?.persist?.().catch(() => {})
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
+</script>
+</body>
+</html>
