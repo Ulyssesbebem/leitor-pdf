@@ -148,6 +148,7 @@
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="9" rx="1.5"/><path d="M3 17h18M3 21h12"/></svg>
         Juntar, girar e organizar páginas
       </button>
+      <a id="linkApk" href="https://github.com/Ulyssesbebem/leitor-pdf/releases/download/apk/LeitorPDF.apk" style="display:none;margin-top:10px;text-align:center;color:var(--acc);font-weight:600;font-size:14.5px;text-decoration:none;padding:10px">📲 Baixar o app Android (abre PDFs ao tocar neles)</a>
       <h2>Recentes</h2>
       <div class="recentes" id="recentes"></div>
       <p class="dica">Os arquivos ficam só neste aparelho. Para abrir um PDF de outro app (WhatsApp, e-mail, Arquivos), use <b>Compartilhar → Leitor PDF</b> depois de instalar este app na tela inicial.</p>
@@ -695,13 +696,19 @@ function fecharJanela(doHistorico) { if (!$('janela').classList.contains('on')) 
 $('janela').onclick = e => { if (e.target === $('janela')) fecharJanela() }
 
 // ================= salvar / compartilhar =================
-function baixar(blob, nome) {
+const ANDROID = window.Android
+function paraBase64(blob) {
+  return new Promise((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = erro; r.readAsDataURL(blob) })
+}
+async function baixar(blob, nome) {
+  if (ANDROID) { ANDROID.salvar(await paraBase64(blob), nome); return }
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob); a.download = nome
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
 async function entregar(blob, nome, soCompartilhar) {
+  if (ANDROID) { ANDROID.compartilhar(await paraBase64(blob), nome); return }
   const arq = new File([blob], nome, { type: 'application/pdf' })
   if (navigator.canShare?.({ files: [arq] })) {
     try { await navigator.share({ files: [arq], title: nome }); return } catch (e) { if (e.name === 'AbortError') return }
@@ -840,6 +847,21 @@ async function receberCompartilhados() {
   if (pdfs.length === 1) abrirArquivo(pdfs[0])
   else { for (const f of pdfs) await guardarArquivo(f); desenharRecentes(); aviso(`${pdfs.length} PDFs adicionados aos recentes`) }
 }
+// 1b) app Android: PDFs tocados em outros apps chegam por aqui
+window.receberAndroid = async () => {
+  let lista = []
+  try { lista = JSON.parse(ANDROID.entradas()) } catch {}
+  const arquivos = []
+  for (const it of lista) {
+    try { const r = await fetch(it.url); arquivos.push(new File([await r.blob()], it.nome, { type: 'application/pdf' })) } catch {}
+  }
+  if (!arquivos.length) return
+  if (arquivos.length === 1) {
+    // fecha o que estiver aberto e abre o novo
+    while ($('janela').classList.contains('on')) fecharJanela(true)
+    abrirArquivo(arquivos[0])
+  } else { for (const f of arquivos) await guardarArquivo(f); desenharRecentes(); aviso(`${arquivos.length} PDFs adicionados aos recentes`) }
+}
 // 2) "Abrir com" no computador (Chrome/Edge com o app instalado)
 if ('launchQueue' in window) {
   launchQueue.setConsumer(async p => { for (const h of p.files || []) { const f = await h.getFile(); await abrirArquivo(f); break } })
@@ -854,9 +876,15 @@ desenharRecentes()
 if (new URLSearchParams(location.search).has('compartilhado')) {
   history.replaceState({ tela: 'inicio' }, '', location.pathname)
 }
-receberCompartilhados()
 navigator.storage?.persist?.().catch(() => {})
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
+if (!ANDROID && /Android/i.test(navigator.userAgent)) $('linkApk').style.display = 'block'
+if (ANDROID) {
+  document.querySelector('.dica').innerHTML = 'Os arquivos ficam só neste aparelho. Ao tocar num PDF em qualquer app, escolha <b>Leitor PDF</b> (e “Sempre”, para ele virar o padrão).'
+  window.receberAndroid()
+} else {
+  receberCompartilhados()
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
+}
 </script>
 </body>
 </html>

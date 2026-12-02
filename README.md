@@ -13,3 +13,8 @@ Leitor de PDF próprio, sem anúncios e sem cadastro. Os arquivos ficam só no a
 - Funciona sem internet depois de aberto uma vez
 
 Usa [pdf.js](https://github.com/mozilla/pdf.js) e [pdf-lib](https://github.com/Hopding/pdf-lib) (licenças em `vendor/`).
+
+## App Android
+
+A pasta `android/` tem a versão para instalar como app (aparece no **Abrir com** ao tocar num PDF).
+O GitHub Actions monta o APK a cada mudança: https://github.com/Ulyssesbebem/leitor-pdf/releases/download/apk/LeitorPDF.apk

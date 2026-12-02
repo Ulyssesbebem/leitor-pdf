@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+}
+
+// número da versão vem do GitHub Actions (cada build é uma versão nova)
+def numeroBuild = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'io.github.ulyssesbebem.leitorpdf'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.ulyssesbebem.leitorpdf'
+        minSdk 24
+        targetSdk 35
+        versionCode numeroBuild
+        versionName "1.${numeroBuild}"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('../assinatura.jks')
+            storePassword 'leitorpdf123'
+            keyAlias 'leitorpdf'
+            keyPassword 'leitorpdf123'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // o leitor (HTML + pdf.js) é copiado para cá antes do build
+    sourceSets {
+        main {
+            assets.srcDirs = ['build/web-assets']
+        }
+    }
+
+    // não comprimir os arquivos do pdf.js (mais rápido de abrir)
+    androidResources {
+        noCompress 'mjs', 'js', 'bcmap', 'pfb', 'ttf'
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+}
+
+// copia o app web da raiz do repositório para dentro do APK
+tasks.register('copiarWeb', Copy) {
+    from('../..') {
+        include 'index.html', 'manifest.json', 'icons/**', 'vendor/**'
+    }
+    into 'build/web-assets/web'
+}
+preBuild.dependsOn 'copiarWeb'
