@@ -67,6 +67,22 @@
   #paginas { padding: calc(66px + var(--top)) 0 calc(80px + var(--bot)); transform-origin: 0 0; margin: 0 auto; }
   .pg { position: relative; margin: 0 auto 10px; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
   .pg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; z-index: 1; -webkit-user-select: text; user-select: text; }
+  .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+  .textLayer span.markedContent { top: 0; height: 0; }
+  .textLayer ::selection { background: rgba(79, 140, 255, .35); }
+  .textLayer br::selection { background: transparent; }
+  .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; -webkit-user-select: none; user-select: none; }
+  #codigos { position: absolute; left: 10px; right: 10px; bottom: calc(74px + var(--bot)); z-index: 6; display: none; background: #1d2230; border: 1px solid #33405a; border-radius: 16px; padding: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); max-width: 560px; margin: 0 auto; }
+  #codigos.on { display: block; }
+  #codigos .top { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14.5px; margin-bottom: 8px; }
+  #codigos .top span { flex: 1; }
+  #codigos .top button { color: var(--dim); width: 30px; height: 30px; border-radius: 8px; font-size: 16px; }
+  #codigos .cod { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9d3e6; word-break: break-all; background: #141821; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+  #codigos .copiar { width: 100%; padding: 12px; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 15px; margin-top: 2px; }
+  #codigos .copiar.pix { background: #32bcad; }
+  #codigos .item + .item { margin-top: 10px; }
+  .pg canvas ~ .num { display: none; }
   .pg .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); color: #bbb; font-size: 14px; }
   body.sepia #visor { background: #3a332a; }
   body.sepia .pg { background: #f4ecd8; }
@@ -160,6 +176,7 @@
 <section class="tela" id="leitor">
   <div id="visor"><div id="paginas"></div></div>
   <div id="pagFlutua"></div>
+  <div id="codigos"></div>
   <div class="barra">
     <button class="ico" id="btVoltar" aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
     <h1 id="tituloDoc"></h1>
@@ -384,6 +401,7 @@ async function abrirDoc(id, blob) {
     if (m && !m.thumb) gerarMiniatura(p1, id)
     // completa tamanhos reais em segundo plano (páginas de tamanhos diferentes)
     carregarTamanhos(doc)
+    procurarCodigos(doc)
   } catch (err) {
     carregando(null)
     if (err?.name !== 'PasswordException') aviso('Não consegui abrir esse PDF. Ele pode estar corrompido.')
@@ -436,7 +454,7 @@ function montarPaginas() {
   const esc = escalaBase * zoom
   const box = $('paginas')
   box.style.width = Math.max($('visor').clientWidth, maxW * esc + 12) + 'px'
-  box.innerHTML = tamanhos.map((t, i) => `<div class="pg" data-n="${i + 1}" style="width:${Math.floor(t.w * esc)}px;height:${Math.floor(t.h * esc)}px"><span class="num">${i + 1}</span></div>`).join('')
+  box.innerHTML = tamanhos.map((t, i) => `<div class="pg" data-n="${i + 1}" style="--scale-factor:${esc};width:${Math.floor(t.w * esc)}px;height:${Math.floor(t.h * esc)}px"><span class="num">${i + 1}</span></div>`).join('')
   $('zoomTxt').textContent = Math.round(zoom * 100) + '%'
   observador = new IntersectionObserver(entradas => {
     for (const e of entradas) {
@@ -473,7 +491,16 @@ async function desenharPagina(n) {
     await registro.task.promise
     if (rendering.get(n) !== registro) return
     el.querySelector('canvas')?.remove()
-    el.appendChild(c)
+    el.prepend(c)
+    // camada de texto invisível por cima: permite segurar o dedo, selecionar e copiar
+    if (!el.querySelector('.textLayer')) {
+      const camada = document.createElement('div')
+      camada.className = 'textLayer'
+      el.appendChild(camada)
+      try {
+        await new pdfjs.TextLayer({ textContentSource: pagina.streamTextContent(), container: camada, viewport: pagina.getViewport({ scale: esc }) }).render()
+      } catch (e) { camada.remove() }
+    }
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') console.warn(err)
   }
@@ -485,6 +512,7 @@ function liberarPagina(n) {
   const el = $('paginas').children[n - 1]
   const c = el?.querySelector('canvas')
   if (c) { c.width = 0; c.height = 0; c.remove() }
+  el?.querySelector('.textLayer')?.remove()
 }
 
 function irPara(n, suave) {
@@ -519,6 +547,7 @@ $('visor').addEventListener('scroll', () => {
 }, { passive: true })
 
 async function fecharDoc(semVoltar) {
+  $('codigos').classList.remove('on')
   observador?.disconnect()
   for (const r of rendering.values()) r.task?.cancel?.()
   rendering.clear()
@@ -588,6 +617,7 @@ $('visor').addEventListener('wheel', e => {
 let ignorarToque = 0, ultimoToque = 0, toqueT
 $('visor').addEventListener('click', e => {
   if (Date.now() - ignorarToque < 400) return
+  if (String(getSelection?.() || '').trim()) return
   const agora = Date.now()
   if (agora - ultimoToque < 300) {
     clearTimeout(toqueT); ultimoToque = 0
@@ -647,6 +677,80 @@ $('btMais').onclick = () => {
   }
   $('mComp').onclick = async () => { fecharJanela(); const reg = await pegar(docId).catch(() => null); if (reg) entregar(reg.blob, (meta[docId]?.nome || 'documento') + '.pdf', true) }
   $('mBaixar').onclick = async () => { fecharJanela(); const reg = await pegar(docId).catch(() => null); if (reg) baixar(reg.blob, (meta[docId]?.nome || 'documento') + '.pdf') }
+}
+
+// ================= boleto e Pix =================
+function mod10(n) {
+  let soma = 0, peso = 2
+  for (let i = n.length - 1; i >= 0; i--) { let p = +n[i] * peso; soma += p > 9 ? p - 9 : p; peso = peso === 2 ? 1 : 2 }
+  const r = soma % 10
+  return r ? 10 - r : 0
+}
+function boletoValido(d) {
+  // linha digitável bancária (47 dígitos): confere os 3 dígitos verificadores dos campos
+  return d.length === 47 && mod10(d.slice(0, 9)) === +d[9] && mod10(d.slice(10, 20)) === +d[20] && mod10(d.slice(21, 31)) === +d[31]
+}
+function crc16(str) {
+  let crc = 0xFFFF
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8
+    for (let j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0')
+}
+function formatarBoleto(d) {
+  if (d.length === 47) return `${d.slice(0, 5)}.${d.slice(5, 10)} ${d.slice(10, 15)}.${d.slice(15, 21)} ${d.slice(21, 26)}.${d.slice(26, 32)} ${d[32]} ${d.slice(33)}`
+  return d.match(/.{12}/g).map(b => b.slice(0, 11) + '-' + b[11]).join(' ')
+}
+async function procurarCodigos(d) {
+  const achados = { boleto: null, pix: null }
+  const ate = Math.min(d.numPages, 3)
+  for (let i = 1; i <= ate && !(achados.boleto && achados.pix); i++) {
+    if (d !== doc) return
+    const tc = await (await d.getPage(i)).getTextContent()
+    const texto = tc.items.map(it => it.str).join(' ')
+    if (!achados.boleto) {
+      // bancário: 5.5 5.6 5.6 1 14 (com ou sem pontos/espaços)
+      for (const m of texto.matchAll(/\d{5}[.\s]*\d{5}\s*\d{5}[.\s]*\d{6}\s*\d{5}[.\s]*\d{6}\s*\d\s*\d{14}/g)) {
+        const dig = m[0].replace(/\D/g, '')
+        if (boletoValido(dig)) { achados.boleto = dig; break }
+      }
+      // contas de consumo / tributos (48 dígitos, começa com 8)
+      if (!achados.boleto) {
+        const m = texto.match(/8\d{10}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d/)
+        if (m) achados.boleto = m[0].replace(/\D/g, '')
+      }
+    }
+    if (!achados.pix) {
+      const junto = tc.items.map(it => it.str).join('')
+      // o código pode ter espaços (nome do recebedor) ou vir quebrado em linhas
+      busca: for (const texto2 of [junto, junto.replace(/\s+/g, '')]) {
+        for (const m of texto2.matchAll(/000201.*?6304([0-9A-Fa-f]{4})/g)) {
+          const corpo = m[0].slice(0, -4)
+          if (crc16(corpo) === m[1].toUpperCase()) { achados.pix = m[0]; break busca }
+        }
+      }
+    }
+  }
+  if (d !== doc || (!achados.boleto && !achados.pix)) return
+  let html = `<div class="top"><span>💳 ${achados.boleto && achados.pix ? 'Boleto e Pix encontrados' : achados.boleto ? 'Boleto encontrado' : 'Pix encontrado'}</span><button id="fecharCod" aria-label="Fechar">✕</button></div>`
+  if (achados.boleto) html += `<div class="item"><div class="cod">${formatarBoleto(achados.boleto)}</div><button class="copiar" data-copiar="${achados.boleto}" data-msg="Código do boleto copiado! Cole no app do banco.">Copiar código de barras</button></div>`
+  if (achados.pix) html += `<div class="item"><button class="copiar pix" data-copiar="${esc(achados.pix)}" data-msg="Pix copia e cola copiado! Cole no app do banco.">Copiar Pix copia e cola</button></div>`
+  $('codigos').innerHTML = html
+  $('codigos').classList.add('on')
+}
+async function copiar(texto) {
+  if (window.Android?.copiar) { try { if (window.Android.copiar(texto)) return true } catch {} }
+  try { await navigator.clipboard.writeText(texto); return true } catch {}
+  const t = document.createElement('textarea'); t.value = texto; t.style.position = 'fixed'; t.style.opacity = '0'
+  document.body.appendChild(t); t.select()
+  let ok = false; try { ok = document.execCommand('copy') } catch {}
+  t.remove(); return ok
+}
+$('codigos').onclick = async e => {
+  if (e.target.closest('#fecharCod')) { $('codigos').classList.remove('on'); return }
+  const b = e.target.closest('[data-copiar]'); if (!b) return
+  if (await copiar(b.dataset.copiar)) { aviso(b.dataset.msg); b.textContent = '✓ Copiado' } else aviso('Não consegui copiar. Segure o dedo sobre o código no PDF.')
 }
 
 // ================= busca =================

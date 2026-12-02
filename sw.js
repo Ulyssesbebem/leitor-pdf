@@ -1,5 +1,5 @@
 // Deixa o app funcionando sem internet e recebe PDFs pelo "Compartilhar" do Android.
-const CACHE = 'leitor-v2'
+const CACHE = 'leitor-v3'
 const ARQUIVOS = [
   './', 'index.html', 'manifest.json', 'icons/icon.svg', 'icons/icon-192.png',
   'vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/pdf-lib.esm.min.js'
