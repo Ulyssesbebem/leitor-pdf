@@ -47,7 +47,7 @@ android {
 
     // não comprimir os arquivos do pdf.js (mais rápido de abrir)
     androidResources {
-        noCompress 'mjs', 'js', 'bcmap', 'pfb', 'ttf'
+        noCompress 'js', 'bcmap', 'pfb', 'ttf'
     }
 }
 

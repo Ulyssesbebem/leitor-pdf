@@ -207,8 +207,8 @@
 <input type="file" id="arqOrg" accept="application/pdf,.pdf" multiple>
 
 <script type="module">
-import * as pdfjs from './vendor/pdf.min.mjs'
-pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs'
+import * as pdfjs from './vendor/pdf.min.js'
+pdfjs.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js'
 const OPC_PDF = { cMapUrl: './vendor/cmaps/', cMapPacked: true, standardFontDataUrl: './vendor/standard_fonts/', isEvalSupported: false }
 
 const $ = id => document.getElementById(id)
