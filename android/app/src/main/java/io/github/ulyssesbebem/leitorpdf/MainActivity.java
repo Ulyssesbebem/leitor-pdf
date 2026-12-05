@@ -68,7 +68,8 @@ public class MainActivity extends Activity {
             int topo, baixo, esq, dir;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                topo = i.top; baixo = i.bottom; esq = i.left; dir = i.right;
+                android.graphics.Insets teclado = insets.getInsets(WindowInsets.Type.ime());
+                topo = i.top; baixo = Math.max(i.bottom, teclado.bottom); esq = i.left; dir = i.right;
             } else {
                 topo = insets.getSystemWindowInsetTop(); baixo = insets.getSystemWindowInsetBottom();
                 esq = insets.getSystemWindowInsetLeft(); dir = insets.getSystemWindowInsetRight();

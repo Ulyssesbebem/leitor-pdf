@@ -132,6 +132,8 @@
   /* ---------- janelas ---------- */
   .fundo { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 30; display: none; align-items: flex-end; justify-content: center; }
   .fundo.on { display: flex; }
+  .fundo.centro { align-items: center; padding: 16px; }
+  .fundo.centro .janela { border-radius: 18px; border: 1px solid var(--line); padding-bottom: 16px; }
   .janela { background: #171a21; width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + var(--bot)); border-top: 1px solid var(--line); }
   .janela h3 { margin: 0 0 6px; font-size: 18px; }
   .janela p { margin: 0 0 14px; color: var(--dim); font-size: 14px; }
@@ -434,8 +436,8 @@ async function gerarMiniatura(pagina, id) {
 
 function pedirSenha(errada, ok, cancelar) {
   abrirJanela(`<h3>PDF protegido</h3><p>${errada ? 'Senha incorreta. Tente de novo.' : 'Digite a senha para abrir.'}</p>
-    <input type="password" id="senha" class="campo" style="width:100%;margin-bottom:12px" autocomplete="off">
-    <div class="lista"><button class="pri" id="okSenha">Abrir</button><button id="cancSenha">Cancelar</button></div>`)
+    <input type="password" id="senha" class="campo" style="width:100%;margin-bottom:12px;font-size:18px" autocomplete="off" enterkeyhint="go">
+    <div class="lista"><button class="pri" id="okSenha">Abrir</button><button id="cancSenha">Cancelar</button></div>`, true)
   const s = $('senha'); setTimeout(() => s.focus(), 50)
   const feito = () => { const v = s.value; fecharJanela(); ok(v) }
   $('okSenha').onclick = feito
@@ -649,7 +651,7 @@ $('btPagina').onclick = () => {
   abrirJanela(`<h3>Ir para a página</h3><p>De 1 a ${doc.numPages}</p>
     <input type="number" id="numPag" min="1" max="${doc.numPages}" value="${paginaAtual}" inputmode="numeric">
     <div class="lista"><button class="pri" id="okPag">Ir</button>
-    <button id="pagIni">Primeira página</button><button id="pagFim">Última página</button></div>`)
+    <button id="pagIni">Primeira página</button><button id="pagFim">Última página</button></div>`, true)
   const inp = $('numPag'); setTimeout(() => { inp.focus(); inp.select() }, 50)
   const ir = n => { fecharJanela(); setTimeout(() => irPara(Math.min(doc.numPages, Math.max(1, n || 1)), false), 30) }
   $('okPag').onclick = () => ir(parseInt(inp.value))
@@ -795,7 +797,7 @@ $('campoBusca').oninput = () => { clearTimeout(buscaT); buscaT = setTimeout(busc
 $('resBusca').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; popIgnorar++; history.back(); mostrar('leitor'); setTimeout(() => irPara(+b.dataset.p, false), 60) }
 
 // ================= janelas =================
-function abrirJanela(html) { $('janelaCorpo').innerHTML = html; $('janela').classList.add('on'); empurrar({ janela: 1 }) }
+function abrirJanela(html, centro) { $('janelaCorpo').innerHTML = html; $('janela').classList.toggle('centro', !!centro); $('janela').classList.add('on'); empurrar({ janela: 1 }) }
 function fecharJanela(doHistorico) { if (!$('janela').classList.contains('on')) return; $('janela').classList.remove('on'); if (!doHistorico) { popIgnorar++; history.back() } }
 $('janela').onclick = e => { if (e.target === $('janela')) fecharJanela() }
 
