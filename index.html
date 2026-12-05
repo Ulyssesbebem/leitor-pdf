@@ -82,6 +82,19 @@
   #codigos .copiar { width: 100%; padding: 12px; border-radius: 12px; background: var(--ok); color: #fff; font-weight: 700; font-size: 15px; margin-top: 2px; }
   #codigos .copiar.pix { background: #32bcad; }
   #codigos .item + .item { margin-top: 10px; }
+  #codigos .sub { font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  #codigos .listaBol { max-height: 46vh; overflow-y: auto; display: grid; gap: 6px; margin: 0 -4px; padding: 0 4px; }
+  #codigos .bol { display: flex; align-items: center; gap: 8px; background: #141821; border-radius: 12px; padding: 8px 8px 8px 12px; border: 1px solid transparent; }
+  #codigos .bol.prox { border-color: var(--ok); }
+  #codigos .bol.venc { opacity: .6; }
+  #codigos .bol .info { flex: 1; text-align: left; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+  #codigos .bol .info b { font-size: 14.5px; }
+  #codigos .bol .info i { font-style: normal; font-size: 11px; font-weight: 700; background: var(--ok); color: #fff; padding: 1px 6px; border-radius: 6px; }
+  #codigos .bol .info i.v { background: #6b3a3a; }
+  #codigos .bol .info span { width: 100%; font-size: 12.5px; color: var(--dim); }
+  #codigos .bts { display: flex; gap: 6px; flex: none; }
+  #codigos .btc { padding: 9px 12px; border-radius: 10px; background: var(--ok); color: #fff; font-weight: 700; font-size: 13.5px; }
+  #codigos .btc.pix { background: #32bcad; }
   .pg canvas ~ .num { display: none; }
   .pg .num { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); color: #bbb; font-size: 14px; }
   body.sepia #visor { background: #3a332a; }
@@ -704,42 +717,114 @@ function formatarBoleto(d) {
   if (d.length === 47) return `${d.slice(0, 5)}.${d.slice(5, 10)} ${d.slice(10, 15)}.${d.slice(15, 21)} ${d.slice(21, 26)}.${d.slice(26, 32)} ${d[32]} ${d.slice(33)}`
   return d.match(/.{12}/g).map(b => b.slice(0, 11) + '-' + b[11]).join(' ')
 }
+// vencimento e valor saem da própria linha digitável
+const DIA = 86400000
+function infoBoleto(d) {
+  const r = { venc: null, valor: null }
+  if (d.length === 47) {
+    const fator = +d.slice(33, 37), valor = +d.slice(37) / 100
+    if (valor > 0) r.valor = valor
+    if (fator > 0) {
+      // o fator recomeçou em 1000 no dia 22/02/2025; usa a data mais próxima de hoje
+      const a = Date.UTC(1997, 9, 7) + fator * DIA
+      const b = fator >= 1000 ? Date.UTC(2025, 1, 22) + (fator - 1000) * DIA : null
+      const hoje = Date.now()
+      r.venc = b !== null && Math.abs(b - hoje) < Math.abs(a - hoje) ? b : a
+    }
+  } else if (d.length === 48) {
+    const cod = d.slice(0, 11) + d.slice(12, 23) + d.slice(24, 35) + d.slice(36, 47)
+    if (cod[2] === '6' || cod[2] === '8') { const v = +cod.slice(4, 15) / 100; if (v > 0) r.valor = v }
+  }
+  return r
+}
+// data escrita perto do código (para contas de consumo, que não trazem a data no código)
+function dataNoTexto(texto, pos) {
+  const trecho = texto.slice(Math.max(0, pos - 400), pos + 400)
+  const ms = [...trecho.matchAll(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g)]
+  if (!ms.length) return null
+  const perto = ms.sort((x, y) => Math.abs(x.index - 400) - Math.abs(y.index - 400))[0]
+  const t = Date.UTC(+perto[3], +perto[2] - 1, +perto[1])
+  return isNaN(t) ? null : t
+}
+const fmtData = t => new Date(t).toLocaleDateString('pt-BR', { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })
+const fmtValor = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
 async function procurarCodigos(d) {
-  const achados = { boleto: null, pix: null }
-  const ate = Math.min(d.numPages, 3)
-  for (let i = 1; i <= ate && !(achados.boleto && achados.pix); i++) {
+  const boletos = [], pixs = [], vistos = new Set()
+  const ate = Math.min(d.numPages, 80)
+  for (let i = 1; i <= ate; i++) {
     if (d !== doc) return
     const tc = await (await d.getPage(i)).getTextContent()
     const texto = tc.items.map(it => it.str).join(' ')
-    if (!achados.boleto) {
-      // bancário: 5.5 5.6 5.6 1 14 (com ou sem pontos/espaços)
-      for (const m of texto.matchAll(/\d{5}[.\s]*\d{5}\s*\d{5}[.\s]*\d{6}\s*\d{5}[.\s]*\d{6}\s*\d\s*\d{14}/g)) {
-        const dig = m[0].replace(/\D/g, '')
-        if (boletoValido(dig)) { achados.boleto = dig; break }
-      }
-      // contas de consumo / tributos (48 dígitos, começa com 8)
-      if (!achados.boleto) {
-        const m = texto.match(/8\d{10}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d/)
-        if (m) achados.boleto = m[0].replace(/\D/g, '')
+    const add = (dig, pos) => {
+      if (vistos.has(dig)) return
+      vistos.add(dig)
+      const info = infoBoleto(dig)
+      // se a data do código ficar muito longe de hoje, confia na data escrita no boleto
+      const longe = info.venc != null && Math.abs(info.venc - Date.now()) > 3 * 365 * DIA
+      boletos.push({ dig, pag: i, venc: (longe ? dataNoTexto(texto, pos) : null) ?? info.venc ?? dataNoTexto(texto, pos), valor: info.valor })
+    }
+    // bancário: 5.5 5.6 5.6 1 14 (com ou sem pontos/espaços)
+    for (const m of texto.matchAll(/\d{5}[.\s]*\d{5}\s*\d{5}[.\s]*\d{6}\s*\d{5}[.\s]*\d{6}\s*\d\s*\d{14}/g)) {
+      const dig = m[0].replace(/\D/g, '')
+      if (boletoValido(dig)) add(dig, m.index)
+    }
+    // contas de consumo / tributos (48 dígitos, começa com 8)
+    for (const m of texto.matchAll(/8\d{10}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d\s*\d{11}[-\s]*\d/g)) add(m[0].replace(/\D/g, ''), m.index)
+    // Pix copia e cola (pode ter espaços ou vir quebrado em linhas)
+    const junto = tc.items.map(it => it.str).join('')
+    for (const t2 of [junto, junto.replace(/\s+/g, '')]) {
+      for (const m of t2.matchAll(/000201.*?6304([0-9A-Fa-f]{4})/g)) {
+        if (crc16(m[0].slice(0, -4)) === m[1].toUpperCase() && !vistos.has(m[0])) { vistos.add(m[0]); pixs.push({ cod: m[0], pag: i }) }
       }
     }
-    if (!achados.pix) {
-      const junto = tc.items.map(it => it.str).join('')
-      // o código pode ter espaços (nome do recebedor) ou vir quebrado em linhas
-      busca: for (const texto2 of [junto, junto.replace(/\s+/g, '')]) {
-        for (const m of texto2.matchAll(/000201.*?6304([0-9A-Fa-f]{4})/g)) {
-          const corpo = m[0].slice(0, -4)
-          if (crc16(corpo) === m[1].toUpperCase()) { achados.pix = m[0]; break busca }
-        }
-      }
-    }
+    if (i % 10 === 0) await new Promise(r => setTimeout(r, 0))
   }
-  if (d !== doc || (!achados.boleto && !achados.pix)) return
-  let html = `<div class="top"><span>💳 ${achados.boleto && achados.pix ? 'Boleto e Pix encontrados' : achados.boleto ? 'Boleto encontrado' : 'Pix encontrado'}</span><button id="fecharCod" aria-label="Fechar">✕</button></div>`
-  if (achados.boleto) html += `<div class="item"><div class="cod">${formatarBoleto(achados.boleto)}</div><button class="copiar" data-copiar="${achados.boleto}" data-msg="Código do boleto copiado! Cole no app do banco.">Copiar código de barras</button></div>`
-  if (achados.pix) html += `<div class="item"><button class="copiar pix" data-copiar="${esc(achados.pix)}" data-msg="Pix copia e cola copiado! Cole no app do banco.">Copiar Pix copia e cola</button></div>`
+  if (d !== doc || (!boletos.length && !pixs.length)) return
+
+  // Pix da mesma página vai junto com o boleto daquela página (quando há só um boleto nela)
+  for (const b of boletos) {
+    if (boletos.filter(x => x.pag === b.pag).length !== 1) continue
+    const p = pixs.find(x => x.pag === b.pag && !x.usado)
+    if (p) { b.pix = p.cod; p.usado = true }
+  }
+  const soltos = pixs.filter(p => !p.usado)
+
+  const msgB = 'Código do boleto copiado! Cole no app do banco.'
+  const msgP = 'Pix copia e cola copiado! Cole no app do banco.'
+  let html
+  if (boletos.length <= 1) {
+    const b = boletos[0]
+    html = `<div class="top"><span>💳 ${b && (b.pix || soltos.length) ? 'Boleto e Pix encontrados' : b ? 'Boleto encontrado' : 'Pix encontrado'}</span><button id="fecharCod" aria-label="Fechar">✕</button></div>`
+    if (b) html += `<div class="item">${b.venc || b.valor ? `<div class="sub">${b.venc ? 'Vence ' + fmtData(b.venc) : ''}${b.venc && b.valor ? ' · ' : ''}${b.valor ? fmtValor(b.valor) : ''}</div>` : ''}<div class="cod">${formatarBoleto(b.dig)}</div><button class="copiar" data-copiar="${b.dig}" data-msg="${msgB}">Copiar código de barras</button></div>`
+    for (const p of [b?.pix, ...soltos.map(x => x.cod)].filter(Boolean)) html += `<div class="item"><button class="copiar pix" data-copiar="${esc(p)}" data-msg="${msgP}">Copiar Pix copia e cola</button></div>`
+  } else {
+    // vários boletos: lista por vencimento, com o próximo a vencer em destaque
+    boletos.sort((a, b) => (a.venc ?? 9e15) - (b.venc ?? 9e15) || a.pag - b.pag)
+    const hoje = Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())
+    const proximo = boletos.find(b => b.venc != null && b.venc >= hoje)
+    html = `<div class="top"><span>💳 ${boletos.length} boletos encontrados</span><button id="fecharCod" aria-label="Fechar">✕</button></div><div class="listaBol">`
+    for (const b of boletos) {
+      const vencido = b.venc != null && b.venc < hoje
+      html += `<div class="bol ${b === proximo ? 'prox' : ''} ${vencido ? 'venc' : ''}">
+        <button class="info" data-ir="${b.pag}">
+          <b>${b.venc ? 'Vence ' + fmtData(b.venc) : 'Sem data'}</b>${b === proximo ? '<i>próximo</i>' : vencido ? '<i class="v">vencido</i>' : ''}
+          <span>${b.valor ? fmtValor(b.valor) + ' · ' : ''}pág. ${b.pag}</span>
+        </button>
+        <div class="bts">
+          ${b.pix ? `<button class="btc pix" data-copiar="${esc(b.pix)}" data-msg="${msgP}">Pix</button>` : ''}
+          <button class="btc" data-copiar="${b.dig}" data-msg="${msgB}">Copiar</button>
+        </div>
+      </div>`
+    }
+    for (const p of soltos) html += `<div class="bol"><button class="info" data-ir="${p.pag}"><b>Pix copia e cola</b><span>pág. ${p.pag}</span></button><div class="bts"><button class="btc pix" data-copiar="${esc(p.cod)}" data-msg="${msgP}">Pix</button></div></div>`
+    html += '</div>'
+  }
   $('codigos').innerHTML = html
   $('codigos').classList.add('on')
+  // rola a lista até o próximo a vencer
+  const alvo = $('codigos').querySelector('.bol.prox')
+  if (alvo) alvo.parentElement.scrollTop = alvo.offsetTop - alvo.parentElement.offsetTop - 4
 }
 async function copiar(texto) {
   if (window.Android?.copiar) { try { if (window.Android.copiar(texto)) return true } catch {} }
@@ -751,8 +836,14 @@ async function copiar(texto) {
 }
 $('codigos').onclick = async e => {
   if (e.target.closest('#fecharCod')) { $('codigos').classList.remove('on'); return }
+  const ir = e.target.closest('[data-ir]')
+  if (ir) { irPara(+ir.dataset.ir, false); return }
   const b = e.target.closest('[data-copiar]'); if (!b) return
-  if (await copiar(b.dataset.copiar)) { aviso(b.dataset.msg); b.textContent = '✓ Copiado' } else aviso('Não consegui copiar. Segure o dedo sobre o código no PDF.')
+  if (await copiar(b.dataset.copiar)) {
+    aviso(b.dataset.msg)
+    for (const x of $('codigos').querySelectorAll('.feito')) { x.classList.remove('feito'); x.textContent = x.dataset.txt }
+    b.dataset.txt ??= b.textContent; b.classList.add('feito'); b.textContent = '✓ Copiado'
+  } else aviso('Não consegui copiar. Segure o dedo sobre o código no PDF.')
 }
 
 // ================= busca =================
